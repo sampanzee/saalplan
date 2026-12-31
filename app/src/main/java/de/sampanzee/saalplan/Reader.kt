@@ -2,12 +2,16 @@ package de.sampanzee.saalplan
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.Dispatchers
@@ -19,6 +23,16 @@ import org.json.JSONObject
 import org.json.JSONTokener
 import java.time.LocalDate
 import kotlin.coroutines.resume
+
+/** Nur die eingetragene Seite bleibt in der App, alles andere oeffnet der normale Browser. */
+class OwnSite(url: String) : WebViewClient() {
+    private val host = Uri.parse(url).host
+    override fun shouldOverrideUrlLoading(view: WebView, r: WebResourceRequest): Boolean {
+        if (r.url.scheme == "https" && r.url.host == host) return false
+        if (r.hasGesture()) runCatching { view.context.startActivity(Intent(Intent.ACTION_VIEW, r.url)) }
+        return true
+    }
+}
 
 class LoginNeeded : Exception("Nicht angemeldet. Bitte in der App auf „Anmelden“ tippen.")
 class ReadProblem(m: String) : Exception(m)
@@ -34,8 +48,9 @@ fun setupWeb(w: WebView) {
     }
     CookieManager.getInstance().setAcceptCookie(true)
     w.webChromeClient = WebChromeClient()
-    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
-        WebViewCompat.addDocumentStartJavaScript(w, w.context.assets.open("compat.js").bufferedReader().use { it.readText() }, setOf("*"))
+    // Echte Passkeys ueber den Passwortmanager des Handys. Der fragt selbst nach, ob er dieser App traut.
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION))
+        WebSettingsCompat.setWebAuthenticationSupport(w.settings, WebSettingsCompat.WEB_AUTHENTICATION_SUPPORT_FOR_BROWSER)
 }
 
 /** Oeffnet den Tagesplan unsichtbar mit der gespeicherten Anmeldung und liest die Tage aus. */
@@ -90,7 +105,7 @@ class Reader(private val ctx: Context, private val baseUrl: String) {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
                 WebViewCompat.addDocumentStartJavaScript(w,
                     "window.requestAnimationFrame=function(f){return setTimeout(function(){f(performance.now())},16)};window.cancelAnimationFrame=function(i){clearTimeout(i)};", setOf("*"))
-            w.webViewClient = WebViewClient()
+            w.webViewClient = OwnSite(baseUrl)
             w.measure(View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY))
             w.layout(0, 0, 1200, 2400)
             w.onResume()

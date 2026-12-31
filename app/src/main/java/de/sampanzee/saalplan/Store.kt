@@ -27,6 +27,11 @@ class Store(ctx: Context) {
         get() = p.getString("warned", "")!!
         set(v) = p.edit().putString("warned", v).apply()
 
+    /** Erst nach dem ersten gelungenen Abruf werden Stoerungen gemeldet. */
+    var worked: Boolean
+        get() = p.getBoolean("worked", false)
+        set(v) = p.edit().putBoolean("worked", v).apply()
+
     val ready get() = url.startsWith("https://") && name.isNotBlank()
 
     private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.getString(it) }

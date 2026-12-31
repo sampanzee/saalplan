@@ -46,6 +46,7 @@ object Checker {
             }
             s.days = fresh.values.sortedBy { it.date }
             s.failures = 0
+            s.worked = true
             val next = fresh[workday]
             s.status = "Zuletzt geprüft: ${now.format(HM)}\n" + when {
                 next == null -> "Plan für ${Plan.shortDay(workday)} ist noch leer."
@@ -58,7 +59,7 @@ object Checker {
         } catch (e: Exception) {
             s.failures += 1
             s.status = "${LocalDateTime.now().format(HM)}: ${e.message ?: "Unbekannter Fehler"}"
-            if ((e is LoginNeeded && s.failures >= 2 || s.failures >= 4) && s.warned != today.toString()) {
+            if (s.worked && (e is LoginNeeded && s.failures >= 2 || s.failures >= 4) && s.warned != today.toString()) {
                 s.warned = today.toString()
                 Notify.problem(ctx, e.message ?: "Plan konnte nicht geladen werden.")
             }

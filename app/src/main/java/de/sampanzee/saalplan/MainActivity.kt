@@ -18,7 +18,6 @@ import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -26,6 +25,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.FileProvider
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -141,7 +141,7 @@ class LoginActivity : Activity() {
                 b.isEnabled = true
                 val code = runCatching { JSONTokener(r).nextValue() as? String }.getOrNull().orEmpty()
                 val ver = WebView.getCurrentWebViewPackage()?.versionName
-                val text = "WebView $ver\nFehler:\n" + errors.joinToString("\n") + "\n\n" + code
+                val text = "WebView $ver, Passkey-Funktion: ${WebViewFeature.isFeatureSupported(WebViewFeature.WEB_AUTHENTICATION)}\nFehler:\n" + errors.joinToString("\n") + "\n\n" + code
                 // Als Datei, weil der Text fuer eine Nachricht zu lang ist.
                 val dir = File(cacheDir, "bericht").apply { mkdirs() }
                 val f = File(dir, "saalplan-bericht.txt").apply { writeText(text) }
@@ -166,7 +166,7 @@ class LoginActivity : Activity() {
                 return true
             }
         }
-        web.webViewClient = WebViewClient()
+        web.webViewClient = OwnSite(Store(this).url)
         box.addView(web, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         insets(box, 0)
         setContentView(box)
