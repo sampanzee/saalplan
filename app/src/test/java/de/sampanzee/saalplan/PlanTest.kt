@@ -32,8 +32,8 @@ class PlanTest {
     }
     @Test fun meldung() {
         val e = Plan.entryFor(day(listOf(both, "Wolf erst DKF, dann Henrike; Fortbildung 15 Uhr")), "Muster")
-        assertEquals("04.01. Saal 1 (endgültig)", Plan.title(e))
-        assertEquals("Haus: DKH\nKoordinator: Biber\nHintergrund: Adler (2333)\nFortbildung 15 Uhr", Plan.body(e, Kind.FIRST, null))
+        assertEquals("04.01. Saal 1 ✓", Plan.title(e))
+        assertEquals("Haus: DKH\nKoordinator: Biber\nHintergrund: Adler\nFortbildung 15 Uhr", Plan.body(e, Kind.FIRST, null))
     }
     @Test fun namen() {
         assertNull(Plan.matchName("Muster L", "Muster"))
@@ -65,9 +65,9 @@ class PlanTest {
     }
     @Test fun hauswechsel() {
         val e = Plan.entryFor(day(listOf(onlyF, "Muster erst DKF, dann DKH"), dkf = listOf("Muster")), "Muster")
-        assertEquals("04.01. Saal 1 + Saal 3 (teils vorläufig)", Plan.title(e))
+        assertEquals("04.01. Saal 1 (vorläufig) + Saal 3 ✓", Plan.title(e))
         val b = Plan.body(e, Kind.FIRST, null)
-        assertTrue(b, b.contains("Saal 1: vorläufig") && b.contains("Saal 3: endgültig") && b.contains("Hintergrund: Igel") && b.contains("Muster erst DKF"))
+        assertTrue(b, b.contains("Hintergrund: Igel") && b.contains("Muster erst DKF"))
         val f = Plan.entryFor(day(listOf(both, "Muster erst DKF, dann DKH"), dkf = listOf("Muster")), "Muster")
         assertEquals(Kind.CONFIRMED, Plan.decide(Plan.alertedFrom(e), f, true))
     }
@@ -83,6 +83,15 @@ class PlanTest {
         assertEquals(Kind.CHANGED, Plan.decide(al, a.copy(items = listOf(Item("Dienst OP", "DKH", false))), true))
         assertEquals(Kind.CHANGED, Plan.decide(al, a.copy(items = emptyList()), true))
         assertEquals("vorläufig", Plan.entryFor(day(listOf(open)), "Wolf").state)
+    }
+    @Test fun intensiv() {
+        val t = DayPlan(LocalDate.of(2027, 1, 9), listOf(open), listOf(
+            Section("DKH Dienste", listOf(Cell("ITS 2737", listOf("Dachs")))),
+            Section("DKH Haus A", listOf(Cell("ITS", listOf("Muster"))))))
+        val e = Plan.entryFor(t, "Muster")
+        assertEquals("Sa 09.01. Intensiv früh", Plan.title(e))
+        assertEquals("Laut Plan\nHaus: DKH", Plan.body(e, Kind.FIRST, null))
+        assertEquals("Dienst ITS", Plan.entryFor(t, "Dachs").label)
     }
     @Test fun dienst() {
         val e = Plan.entryFor(day(listOf(both)), "Wolf")

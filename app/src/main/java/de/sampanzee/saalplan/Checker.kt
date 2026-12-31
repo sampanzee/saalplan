@@ -14,6 +14,7 @@ import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
@@ -36,14 +37,17 @@ object Checker {
             val now = LocalDateTime.now()
             val old = s.days.associateBy { it.date }
             val fresh = old.filterKeys { !it.isBefore(today) }.toMutableMap()
+            val news = mutableListOf<Entry>()
             for (day in read) {
                 // Leere Tage oder ein verschwundener Versand-Vermerk heissen: noch nicht fertig geladen.
                 if (!day.hasNames) continue
                 val e = Plan.entryFor(day, s.name)
                 if (old[e.date]?.sent?.any { it !in e.sent } == true) continue
                 fresh[e.date] = e
-                if (e.date.isAfter(today) && !now.toLocalTime().isBefore(Plan.START)) announce(ctx, s, e, workday, today)
+                if (e.date.isAfter(today) && !now.toLocalTime().isBefore(Plan.START)) news += e
             }
+            // Der spaeteste Tag zuerst: Handy und Uhr zeigen die neueste Meldung oben, also steht der naechste Tag oben.
+            for (e in news.sortedByDescending { it.date }) if (announce(ctx, s, e, workday, today)) delay(2_000)
             s.days = fresh.values.sortedBy { it.date }
             s.failures = 0
             s.worked = true
@@ -69,7 +73,7 @@ object Checker {
         }
     }
 
-    private fun announce(ctx: Context, s: Store, e: Entry, workday: LocalDate, today: LocalDate) {
+    private fun announce(ctx: Context, s: Store, e: Entry, workday: LocalDate, today: LocalDate): Boolean {
         val prev = s.alerted(e.date)
         val kind = Plan.decide(prev, e, !e.date.isAfter(workday))
         when (kind) {
@@ -78,8 +82,10 @@ object Checker {
             else -> {
                 Notify.alert(ctx, e, kind, prev?.label)
                 s.setAlerted(e.date, Plan.alertedFrom(e), today)
+                return true
             }
         }
+        return false
     }
 
     private fun done(ctx: Context): Boolean {

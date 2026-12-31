@@ -63,7 +63,9 @@ class Store(ctx: Context) {
     private fun alertedAll() = runCatching { JSONObject(p.getString("alerted", "{}")!!) }.getOrDefault(JSONObject())
 
     fun alerted(d: LocalDate): Alerted? = alertedAll().optJSONObject(d.toString())?.let {
-        Alerted(it.getString("sig"), it.getString("label"), strings(it.getJSONArray("rel")).toSet(), strings(it.getJSONArray("sent")).toSet())
+        // Aeltere Fassungen nannten den Einsatz "ITS"; das ist keine Aenderung im Plan.
+        val sig = it.getString("sig").split("|").joinToString("|") { k -> if (k == "ITS@DKH") Plan.ITS_EARLY + "@DKH" else k }
+        Alerted(sig, it.getString("label"), strings(it.getJSONArray("rel")).toSet(), strings(it.getJSONArray("sent")).toSet())
     }
 
     fun setAlerted(d: LocalDate, a: Alerted, today: LocalDate) {

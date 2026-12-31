@@ -44,5 +44,5 @@ object Notify {
     fun problem(ctx: Context, text: String) = nm(ctx).notify("problem", 1, build(ctx, "Saalplan: keine Einteilung", text).build())
 
     fun test(ctx: Context) = nm(ctx).notify("test", (System.currentTimeMillis() / 1000 % 1_000_000).toInt(),
-        build(ctx, "17.01. Saal 6 (Test)", "Haus: DKH\nKoordinator: Muster\nHintergrund: Beispiel (1234)").build())
+        build(ctx, "17.01. Saal 6 ✓", "Test\nHaus: DKH\nKoordinator: Muster\nHintergrund: Beispiel").build())
 }

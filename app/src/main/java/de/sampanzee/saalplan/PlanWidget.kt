@@ -47,7 +47,7 @@ class PlanWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.head, head)
             v.setTextViewText(R.id.main, main)
             v.setTextViewText(R.id.state, state)
-            v.setTextColor(R.id.state, if (state == "endgültig" || state == "laut Plan") 0xFF8FD6A3.toInt() else 0xFFF2C14E.toInt())
+            v.setTextColor(R.id.state, if (state == "✓" || state == "laut Plan") 0xFF8FD6A3.toInt() else 0xFFF2C14E.toInt())
             v.setViewVisibility(R.id.state, if (state.isEmpty()) View.GONE else View.VISIBLE)
             v.setTextViewText(R.id.info, info)
             v.setViewVisibility(R.id.info, if (info.isEmpty()) View.GONE else View.VISIBLE)

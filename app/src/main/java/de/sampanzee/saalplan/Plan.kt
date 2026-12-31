@@ -31,7 +31,7 @@ data class Entry(
     val noMail get() = sent.isEmpty() && !Plan.isWorkday(date)
     val state get() = when {
         items.isEmpty() -> ""
-        allFinal -> "endgültig"
+        allFinal -> "✓"
         noMail -> "laut Plan"
         items.none { it.final } -> "vorläufig"
         else -> "teils vorläufig"
@@ -47,6 +47,7 @@ data class Alerted(val signature: String, val label: String, val relevant: Set<S
 enum class Kind { NONE, SILENT, FIRST, CONFIRMED, CHANGED }
 
 object Plan {
+    const val ITS_EARLY = "Intensiv früh"
     val HOUSES = listOf("DKH", "DKF")
     val START: LocalTime = LocalTime.of(14, 0)
     val END: LocalTime = LocalTime.of(20, 0)
@@ -99,6 +100,8 @@ object Plan {
             val house = houseOf(s.name)
             var label = c.title.replace(PHONE, "")
             if (s.name.contains("Dienste", true) && !label.contains("dienst", true)) label = "Dienst $label"
+            // Tagbesetzung der Intensivstation im DKH; der Spaetdienst steht getrennt unter "DKH Dienste".
+            else if (house == "DKH" && label == "ITS") label = ITS_EARLY
             if (extra.isNotEmpty()) label += " $extra"
             items += Item(label, house, (house ?: "DKH") in sent)
         }
@@ -106,9 +109,7 @@ object Plan {
             val cells = day.sections.filter { houseOf(it.name) == h }.flatMap { it.cells }
             val k = cells.firstOrNull { it.title.startsWith("OP Koord", true) }
             val b = cells.firstOrNull { it.title.startsWith("Hintergrund", true) }
-            val phone = b?.let { PHONE.find(it.title)?.groupValues?.get(1) }
-            val bg = b?.names.orEmpty().joinToString(", ")
-            Lead(h, k?.names.orEmpty().joinToString(", "), if (bg.isNotEmpty() && phone != null) "$bg ($phone)" else bg)
+            Lead(h, k?.names.orEmpty().joinToString(", "), b?.names.orEmpty().joinToString(", "))
         }
         // Die Seite fasst mehrere Hinweise mit Semikolon zusammen.
         val texts = day.notes.filterNot(::isStatus).flatMap { it.split(";") }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
@@ -139,16 +140,16 @@ object Plan {
         if (e.items.isEmpty()) return "${short(e.date)} nicht mehr im Plan"
         // Am Wochenende den Tag nennen: freitags kommen Samstag, Sonntag und Montag nebeneinander an.
         if (e.noMail) return "${shortDay(e.date)} ${e.label}"
-        return "${short(e.date)} ${e.label} (${e.state})"
+        if (e.allFinal) return "${short(e.date)} ${e.label} ✓"
+        if (e.items.none { it.final }) return "${short(e.date)} ${e.label} (vorläufig)"
+        return short(e.date) + " " + e.items.joinToString(" + ") { it.label + if (it.final) " ✓" else " (vorläufig)" }
     }
 
     fun body(e: Entry, kind: Kind, before: String?): String {
         val l = mutableListOf<String>()
         if (kind == Kind.CONFIRMED) l += if (e.allFinal || e.items.isEmpty()) "Bestätigt" else "Teilweise bestätigt"
         if (kind == Kind.CHANGED) l += if (!before.isNullOrEmpty() && before != e.label) "GEÄNDERT, vorher: $before" else "GEÄNDERT"
-        if (e.items.isNotEmpty() && !e.allFinal && e.items.any { it.final })
-            l += e.items.map { "${it.label}: " + if (it.final) "endgültig" else "vorläufig" }
-        if (e.noMail && e.items.isNotEmpty()) l += "Laut Plan (wird an freien Tagen nicht verschickt)"
+        if (e.noMail && e.items.isNotEmpty()) l += "Laut Plan"
         l += e.ownNotes
         val many = e.leads.size > 1
         for (x in e.leads) {
