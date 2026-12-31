@@ -50,6 +50,8 @@ object Checker {
             for (e in news.sortedByDescending { it.date }) if (announce(ctx, s, e, workday, today)) delay(2_000)
             s.days = fresh.values.sortedBy { it.date }
             s.failures = 0
+            s.warned = ""
+            Notify.clearProblem(ctx)
             s.worked = true
             val next = fresh[workday]
             s.status = "Zuletzt geprüft: ${now.format(HM)}\n" + when {
@@ -63,9 +65,10 @@ object Checker {
         } catch (e: Exception) {
             s.failures += 1
             s.status = "${LocalDateTime.now().format(HM)}: ${e.message ?: "Unbekannter Fehler"}"
-            if (s.worked && (e is LoginNeeded && s.failures >= 2 || s.failures >= 4) && s.warned != today.toString()) {
+            if (s.worked && (e is LoginNeeded || s.failures >= 4) && s.warned != today.toString()) {
                 s.warned = today.toString()
-                Notify.problem(ctx, e.message ?: "Plan konnte nicht geladen werden.")
+                if (e is LoginNeeded) Notify.login(ctx)
+                else Notify.problem(ctx, e.message ?: "Plan konnte nicht geladen werden.")
             }
             false
         } finally {

@@ -43,6 +43,12 @@ object Notify {
 
     fun problem(ctx: Context, text: String) = nm(ctx).notify("problem", 1, build(ctx, "Saalplan: keine Einteilung", text).build())
 
+    /** Antippen oeffnet direkt die Anmeldung; danach prueft die App von selbst. */
+    fun login(ctx: Context) = nm(ctx).notify("problem", 1, build(ctx, "Saalplan: bitte anmelden", "Anmeldung abgelaufen. Am Handy antippen und mit Bitwarden bestätigen.")
+        .setContentIntent(PendingIntent.getActivity(ctx, 4, Intent(ctx, LoginActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
+
+    fun clearProblem(ctx: Context) = nm(ctx).cancel("problem", 1)
+
     fun test(ctx: Context) = nm(ctx).notify("test", (System.currentTimeMillis() / 1000 % 1_000_000).toInt(),
         build(ctx, "17.01. Saal 6 ✓", "Test\nHaus: DKH\nKoordinator: Muster\nHintergrund: Beispiel").build())
 }

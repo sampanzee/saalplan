@@ -17,6 +17,8 @@
   }
   var out = { date: '', login: false, notes: [], sections: [] };
   out.login = deep(document, 'button,app-button', []).some(function (b) { return /^(Anmelden|Bestätigen)$/i.test(text(b)) && visible(b); });
+  // Im Hintergrund vermerkt die App hier, dass die Seite den Passkey verlangt.
+  out.login = out.login || !!window.__saalplanLogin;
   var view = deep(document, 'tagesplan-view', [])[0];
   if (view) {
     var root = view.shadowRoot || view, all = function (r, s) { return Array.prototype.slice.call(r.querySelectorAll(s)); };

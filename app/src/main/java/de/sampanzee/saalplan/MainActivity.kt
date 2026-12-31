@@ -31,6 +31,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.File
 
@@ -101,7 +102,7 @@ class MainActivity : Activity() {
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 
     private fun show() {
-        status.text = store.status
+        status.text = listOfNotNull(store.status, if (store.ready) sessionInfo(store.url) else null).joinToString("\n")
         val free = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         battery.text = if (free) "Akku-Beschränkung ist aufgehoben ✓" else "Akku-Beschränkung aufheben"
         battery.isEnabled = !free
@@ -129,6 +130,29 @@ class MainActivity : Activity() {
 class LoginActivity : Activity() {
     private lateinit var web: WebView
     private val errors = mutableListOf<String>()
+    private var seen = 0
+
+    /** Sobald Namen im Plan stehen, ist die Anmeldung gelungen. */
+    private val watch = object : Runnable {
+        private val js by lazy { assets.open("reader.js").bufferedReader().use { it.readText() } }
+        override fun run() {
+            if (isDestroyed || isFinishing) return
+            web.evaluateJavascript(js) { r ->
+                if (isDestroyed || isFinishing) return@evaluateJavascript
+                val ok = runCatching {
+                    val s = JSONObject(JSONTokener(r).nextValue() as String).getJSONArray("sections")
+                    (0 until s.length()).any { i -> s.getJSONObject(i).getJSONArray("cells").let { c -> (0 until c.length()).any { k -> c.getJSONObject(k).getJSONArray("names").length() > 0 } } }
+                }.getOrDefault(false)
+                seen = if (ok) seen + 1 else 0
+                if (seen >= 2) {
+                    CookieManager.getInstance().flush()
+                    Toast.makeText(this@LoginActivity, "Angemeldet. Plan wird geprüft …", Toast.LENGTH_LONG).show()
+                    Checker.enqueue(applicationContext)
+                    finish()
+                } else web.postDelayed(this, 1_500)
+            }
+        }
+    }
 
     /** Mailadressen, Codes und Schluessel gehoeren nicht in den Bericht. */
     private fun clean(s: String) = s.take(400).replace(Regex("\\S+@\\S+"), "[Mail]").replace(Regex("[A-Za-z0-9_-]{20,}"), "[…]").replace(Regex("\\d{4,}"), "[Zahl]")
@@ -155,7 +179,7 @@ class LoginActivity : Activity() {
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        box.addView(Button(this).apply { text = "Fertig, ich sehe den Plan mit Namen"; isAllCaps = false; setOnClickListener { finish() } }, MATCH_PARENT, WRAP_CONTENT)
+        box.addView(Button(this).apply { text = "Neu laden (Passkey erneut abfragen)"; isAllCaps = false; setOnClickListener { web.reload() } }, MATCH_PARENT, WRAP_CONTENT)
         box.addView(Button(this).apply { text = "Fehler? Bericht teilen"; isAllCaps = false; setOnClickListener { report(this) } }, MATCH_PARENT, WRAP_CONTENT)
         web = WebView(this)
         setupWeb(web)
@@ -170,11 +194,13 @@ class LoginActivity : Activity() {
         box.addView(web, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         insets(box, 0)
         setContentView(box)
+        if (!Store(this).ready) { finish(); return }
         web.loadUrl(Store(this).url + "/tagesplan/")
+        web.postDelayed(watch, 2_000)
     }
 
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() { if (web.canGoBack()) web.goBack() else finish() }
     override fun onPause() { CookieManager.getInstance().flush(); super.onPause() }
-    override fun onDestroy() { web.destroy(); super.onDestroy() }
+    override fun onDestroy() { web.removeCallbacks(watch); web.destroy(); super.onDestroy() }
 }

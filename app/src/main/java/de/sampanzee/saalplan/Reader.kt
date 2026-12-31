@@ -11,6 +11,7 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.CookieManagerCompat
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -22,6 +23,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import kotlin.coroutines.resume
 
 /** Nur die eingetragene Seite bleibt in der App, alles andere oeffnet der normale Browser. */
@@ -34,7 +38,18 @@ class OwnSite(url: String) : WebViewClient() {
     }
 }
 
-class LoginNeeded : Exception("Nicht angemeldet. Bitte in der App auf „Anmelden“ tippen.")
+/** Ablauf der Sitzung laut Cookie, ohne Namen oder Inhalt; null, wenn unbekannt. */
+fun sessionInfo(url: String): String? = runCatching {
+    if (!WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)) return null
+    val all = CookieManagerCompat.getCookieInfo(CookieManager.getInstance(), url.trimEnd('/') + "/api/v1/")
+    if (all.isEmpty()) return null
+    val ends = all.mapNotNull { c -> Regex("(?i);\\s*expires=([^;]+)").find(c)?.groupValues?.get(1)?.trim() }
+        .mapNotNull { runCatching { ZonedDateTime.parse(it, DateTimeFormatter.RFC_1123_DATE_TIME) }.getOrNull() }
+    val end = ends.minOrNull() ?: return "Anmeldung: ohne festes Ablaufdatum"
+    "Anmeldung gültig bis " + end.withZoneSameInstant(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd.MM. HH:mm"))
+}.getOrNull()
+
+class LoginNeeded : Exception("Anmeldung abgelaufen. Bitte „Anmelden“ öffnen und mit dem Passkey bestätigen.")
 class ReadProblem(m: String) : Exception(m)
 
 @SuppressLint("SetJavaScriptEnabled")
@@ -92,6 +107,7 @@ class Reader(private val ctx: Context, private val baseUrl: String) {
             if (notDate != null && d == notDate) { if (age > 5_000) return null else continue }
             if (d == null || o.getJSONArray("sections").length() == 0) continue
             val names = toDay(o)?.hasNames == true
+            if (!names && age > 3_000 && o.optBoolean("login")) return o
             if (same >= 3 && age >= (if (names) minMs else minMs * 2)) return o
         }
         return if (notDate == null) best else null
@@ -104,7 +120,9 @@ class Reader(private val ctx: Context, private val baseUrl: String) {
             // Ohne Fenster zeichnet Android keine Bilder; die Seite soll trotzdem weiterlaufen.
             if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
                 WebViewCompat.addDocumentStartJavaScript(w,
-                    "window.requestAnimationFrame=function(f){return setTimeout(function(){f(performance.now())},16)};window.cancelAnimationFrame=function(i){clearTimeout(i)};", setOf("*"))
+                    "window.requestAnimationFrame=function(f){return setTimeout(function(){f(performance.now())},16)};window.cancelAnimationFrame=function(i){clearTimeout(i)};" +
+                    // Niemand kann hier den Finger auflegen: Anfrage nur vermerken und ablehnen, statt ein Fenster zu oeffnen.
+                    "if(navigator.credentials)navigator.credentials.get=function(){window.__saalplanLogin=true;return Promise.reject(new DOMException('Hintergrund','NotAllowedError'))};", setOf("*"))
             w.webViewClient = OwnSite(baseUrl)
             w.measure(View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY))
             w.layout(0, 0, 1200, 2400)
