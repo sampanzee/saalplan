@@ -69,7 +69,7 @@ fun setupWeb(w: WebView) {
 }
 
 /** Oeffnet den Tagesplan unsichtbar mit der gespeicherten Anmeldung und liest die Tage aus. */
-class Reader(private val ctx: Context, private val baseUrl: String) {
+class Reader(private val ctx: Context, private val baseUrl: String, private val presence: Presence? = null) {
     private fun asset(n: String) = ctx.assets.open(n).bufferedReader().use { it.readText() }
     private val js = asset("reader.js")
 
@@ -122,7 +122,14 @@ class Reader(private val ctx: Context, private val baseUrl: String) {
                 WebViewCompat.addDocumentStartJavaScript(w,
                     "window.requestAnimationFrame=function(f){return setTimeout(function(){f(performance.now())},16)};window.cancelAnimationFrame=function(i){clearTimeout(i)};" +
                     // Niemand kann hier den Finger auflegen: Anfrage nur vermerken und ablehnen, statt ein Fenster zu oeffnen.
-                    "if(navigator.credentials)navigator.credentials.get=function(){window.__saalplanLogin=true;return Promise.reject(new DOMException('Hintergrund','NotAllowedError'))};", setOf("*"))
+                    (if (presence != null) "" else "if(navigator.credentials)navigator.credentials.get=function(){window.__saalplanLogin=true;return Promise.reject(new DOMException('Hintergrund','NotAllowedError'))};"), setOf("*"))
+            if (presence != null) {
+                val s = Store(ctx)
+                attachPasskey(w, s) { op, needsVerified, answer ->
+                    if (needsVerified) s.needsFinger = true
+                    answer(if (op == "get" && !needsVerified && presence.take()) Approval.TAPPED else null)
+                }
+            }
             w.webViewClient = OwnSite(baseUrl)
             w.measure(View.MeasureSpec.makeMeasureSpec(1200, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY))
             w.layout(0, 0, 1200, 2400)
@@ -141,6 +148,12 @@ class Reader(private val ctx: Context, private val baseUrl: String) {
     suspend fun read(today: LocalDate, until: LocalDate): List<DayPlan> = withTimeoutOrNull(150_000) {
         withPage { w ->
             var o = w.settled(6_000) ?: throw ReadProblem("Seite nicht erreichbar.")
+            if (presence?.used == true && toDay(o)?.hasNames != true) {
+                // Angemeldet, aber die Seite hatte ihre erste Abfrage schon verworfen.
+                w.reload()
+                delay(1_000)
+                o = w.settled(6_000) ?: throw ReadProblem("Seite nicht erreichbar.")
+            }
             var day = toDay(o)
             if (day == null || day.sections.isEmpty()) {
                 if (o.optBoolean("login")) throw LoginNeeded()

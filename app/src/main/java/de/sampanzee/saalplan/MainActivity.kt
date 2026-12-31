@@ -5,9 +5,12 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ClipData
 import android.content.Intent
+import android.hardware.biometrics.BiometricManager
+import android.hardware.biometrics.BiometricPrompt
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.InputType
@@ -17,7 +20,9 @@ import android.view.WindowInsets
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
+import android.webkit.WebStorage
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -49,6 +54,7 @@ class MainActivity : Activity() {
     private lateinit var url: EditText
     private lateinit var name: EditText
     private lateinit var battery: Button
+    private lateinit var tryLogin: Button
     private val store by lazy { Store(this) }
 
     override fun onCreate(b: Bundle?) {
@@ -76,7 +82,13 @@ class MainActivity : Activity() {
                 show(); b2.isEnabled = true
             }
         }
-        text("4. Zuverlässigkeit", 15f, 16)
+        text("4. Anmelden mit einem Tipp", 15f, 16)
+        text("Einmalig: Die App bekommt einen eigenen Passkey. Dafür kommt noch einmal ein Code per Mail.", 14f)
+        button("Einrichten") { if (save()) startActivity(Intent(this, LoginActivity::class.java).putExtra("setup", true)) }
+        tryLogin = button("Ausprobieren (meldet kurz ab)") {
+            CookieManager.getInstance().removeAllCookies { CookieManager.getInstance().flush(); Notify.login(this); show() }
+        }
+        text("5. Zuverlässigkeit", 15f, 16)
         battery = button("Akku-Beschränkung aufheben") { askBattery() }
         button("Test-Benachrichtigung senden") { Notify.test(this) }
         text("Geprüft wird täglich ab 14 Uhr alle 15 Minuten, nach der endgültigen Einteilung stündlich, bis 20 Uhr.", 14f, 16)
@@ -103,6 +115,7 @@ class MainActivity : Activity() {
 
     private fun show() {
         status.text = listOfNotNull(store.status, if (store.ready) sessionInfo(store.url) else null).joinToString("\n")
+        tryLogin.isEnabled = store.fast
         val free = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
         battery.text = if (free) "Akku-Beschränkung ist aufgehoben ✓" else "Akku-Beschränkung aufheben"
         battery.isEnabled = !free
@@ -131,6 +144,8 @@ class LoginActivity : Activity() {
     private lateinit var web: WebView
     private val errors = mutableListOf<String>()
     private var seen = 0
+    private val setup by lazy { intent.getBooleanExtra("setup", false) }
+    private var oldId = ""
 
     /** Sobald Namen im Plan stehen, ist die Anmeldung gelungen. */
     private val watch = object : Runnable {
@@ -144,7 +159,7 @@ class LoginActivity : Activity() {
                     (0 until s.length()).any { i -> s.getJSONObject(i).getJSONArray("cells").let { c -> (0 until c.length()).any { k -> c.getJSONObject(k).getJSONArray("names").length() > 0 } } }
                 }.getOrDefault(false)
                 seen = if (ok) seen + 1 else 0
-                if (seen >= 2) {
+                if (seen >= 2 && (!setup || Store(this@LoginActivity).credId != oldId)) {
                     CookieManager.getInstance().flush()
                     Toast.makeText(this@LoginActivity, "Angemeldet. Plan wird geprüft …", Toast.LENGTH_LONG).show()
                     Checker.enqueue(applicationContext)
@@ -195,8 +210,45 @@ class LoginActivity : Activity() {
         insets(box, 0)
         setContentView(box)
         if (!Store(this).ready) { finish(); return }
-        web.loadUrl(Store(this).url + "/tagesplan/")
+        val s = Store(this)
+        oldId = s.credId
+        if (setup || s.fast) attachPasskey(web, s) { op, _, answer -> confirm(op, answer) }
+        if (setup) fresh(s) else web.loadUrl(s.url + "/tagesplan/")
         web.postDelayed(watch, 2_000)
+    }
+
+    /** Vergisst die alte Anmeldung in dieser App, damit die Seite einen neuen Passkey anlegt. */
+    private fun fresh(s: Store) {
+        WebStorage.getInstance().deleteAllData()
+        CookieManager.getInstance().removeAllCookies {
+            var gone = false
+            val own = OwnSite(s.url)
+            web.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(v: WebView, u: String?) {
+                    if (gone) return
+                    gone = true
+                    v.postDelayed({
+                        if (!isDestroyed) { web.webViewClient = own; web.loadUrl(s.url + "/tagesplan/") }
+                    }, 2_000)
+                }
+            }
+            web.loadDataWithBaseURL(s.url + "/", "<p>Einen Moment …</p><script>indexedDB.databases().then(function(l){l.forEach(function(d){indexedDB.deleteDatabase(d.name)})});localStorage.clear()</script>", "text/html", "utf-8", null)
+        }
+    }
+
+    private fun confirm(op: String, answer: (Approval?) -> Unit) {
+        var done = false
+        fun once(a: Approval?) { if (!done) { done = true; answer(a) } }
+        BiometricPrompt.Builder(this).setTitle(if (op == "create") "Passkey für Saalplan anlegen" else "Bei Saalplan anmelden")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_WEAK or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .build().authenticate(CancellationSignal(), mainExecutor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(r: BiometricPrompt.AuthenticationResult?) {
+                    once(Approval.VERIFIED)
+                    // Die Seite laedt den Plan nach dem Registrieren nicht von selbst neu.
+                    if (op == "create") web.postDelayed({ if (!isDestroyed) web.reload() }, 7_000)
+                }
+                override fun onAuthenticationError(code: Int, text: CharSequence?) = once(null)
+            })
     }
 
     @Deprecated("Deprecated in Java")

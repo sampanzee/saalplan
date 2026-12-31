@@ -13,6 +13,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.OutOfQuotaPolicy
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -26,14 +27,15 @@ object Checker {
     private val lock = Mutex()
     private val HM = DateTimeFormatter.ofPattern("dd.MM. HH:mm")
 
-    suspend fun run(ctx: Context): Boolean = lock.withLock {
+    suspend fun run(ctx: Context, tappedAt: Long = 0): Boolean = lock.withLock {
         val s = Store(ctx)
         if (!s.ready) { s.status = "Bitte zuerst Adresse und Namen eintragen."; return@withLock false }
+        val presence = if (tappedAt > 0 && s.fast) Presence(tappedAt) else null
         val today = LocalDate.now()
         val workday = Plan.nextWorkday(today)
         val until = maxOf(workday, today.plusDays(4))
         try {
-            val read = Reader(ctx, s.url).read(today, until)
+            val read = Reader(ctx, s.url, presence).read(today, until)
             val now = LocalDateTime.now()
             val old = s.days.associateBy { it.date }
             val fresh = old.filterKeys { !it.isBefore(today) }.toMutableMap()
@@ -65,7 +67,11 @@ object Checker {
         } catch (e: Exception) {
             s.failures += 1
             s.status = "${LocalDateTime.now().format(HM)}: ${e.message ?: "Unbekannter Fehler"}"
-            if (s.worked && (e is LoginNeeded || s.failures >= 4) && s.warned != today.toString()) {
+            if (tappedAt > 0) {
+                // Unterschrieben, aber abgelehnt: Dann reicht der Seite das Tippen allein nicht.
+                if (e is LoginNeeded && presence?.used == true) s.needsFinger = true
+                if (e is LoginNeeded) Notify.login(ctx) else Notify.problem(ctx, e.message ?: "Plan konnte nicht geladen werden.")
+            } else if (s.worked && (e is LoginNeeded || s.failures >= 4) && s.warned != today.toString()) {
                 s.warned = today.toString()
                 if (e is LoginNeeded) Notify.login(ctx)
                 else Notify.problem(ctx, e.message ?: "Plan konnte nicht geladen werden.")
@@ -106,9 +112,10 @@ object Checker {
         else am.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi)
     }
 
-    fun enqueue(ctx: Context) {
-        WorkManager.getInstance(ctx).enqueueUniqueWork("check", ExistingWorkPolicy.KEEP,
+    fun enqueue(ctx: Context, tappedAt: Long = 0) {
+        WorkManager.getInstance(ctx).enqueueUniqueWork("check", if (tappedAt > 0) ExistingWorkPolicy.REPLACE else ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<CheckWorker>()
+                .setInputData(workDataOf("tappedAt" to tappedAt))
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST).build())
     }
@@ -116,7 +123,7 @@ object Checker {
 
 class CheckWorker(ctx: Context, p: WorkerParameters) : CoroutineWorker(ctx, p) {
     override suspend fun doWork(): Result {
-        try { Checker.run(applicationContext) } finally { Checker.schedule(applicationContext) }
+        try { Checker.run(applicationContext, inputData.getLong("tappedAt", 0)) } finally { Checker.schedule(applicationContext) }
         return Result.success()
     }
 }
@@ -125,6 +132,10 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(ctx: Context, i: Intent) {
         // Erst den naechsten Wecker stellen, damit die Kette auch bei einem Abbruch weiterlaeuft.
         Checker.schedule(ctx)
+        if (i.action == "login") {
+            Notify.working(ctx)
+            return Checker.enqueue(ctx, System.currentTimeMillis())
+        }
         if (i.action == "check") Checker.enqueue(ctx) else PlanWidget.updateAll(ctx)
     }
 }

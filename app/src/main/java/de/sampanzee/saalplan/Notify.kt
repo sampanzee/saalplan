@@ -7,6 +7,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
 import java.time.LocalDate
 
 @SuppressLint("NotificationPermission")
@@ -43,9 +44,27 @@ object Notify {
 
     fun problem(ctx: Context, text: String) = nm(ctx).notify("problem", 1, build(ctx, "Saalplan: keine Einteilung", text).build())
 
-    /** Antippen oeffnet direkt die Anmeldung; danach prueft die App von selbst. */
-    fun login(ctx: Context) = nm(ctx).notify("problem", 1, build(ctx, "Saalplan: bitte anmelden", "Anmeldung abgelaufen. Am Handy antippen und mit Bitwarden bestätigen.")
-        .setContentIntent(PendingIntent.getActivity(ctx, 4, Intent(ctx, LoginActivity::class.java), PendingIntent.FLAG_IMMUTABLE)).build())
+    /**
+     * Mit eigenem Passkey genuegt der Knopf in der Meldung, der Rest laeuft im Hintergrund.
+     * Sonst oeffnet Antippen die Anmeldung.
+     */
+    fun login(ctx: Context) {
+        val s = Store(ctx)
+        val open = PendingIntent.getActivity(ctx, 4, Intent(ctx, LoginActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val tap = s.fast && !s.needsFinger
+        val b = build(ctx, "Saalplan: anmelden?", when {
+            tap -> "Tippe auf „Anmelden“, dann hole ich die Einteilung."
+            s.fast -> "Antippen und kurz mit Fingerabdruck oder PIN bestätigen."
+            else -> "Antippen und mit Bitwarden bestätigen."
+        }).setContentIntent(open)
+        if (tap) b.addAction(Notification.Action.Builder(null as Icon?, "Anmelden",
+            PendingIntent.getBroadcast(ctx, 5, Intent(ctx, AlarmReceiver::class.java).setAction("login"), PendingIntent.FLAG_IMMUTABLE))
+            .setAuthenticationRequired(true).build())
+        nm(ctx).notify("problem", 1, b.build())
+    }
+
+    fun working(ctx: Context) = nm(ctx).notify("problem", 1,
+        build(ctx, "Saalplan: Anmeldung läuft …", "Einen Moment.").setOnlyAlertOnce(true).setTimeoutAfter(240_000).build())
 
     fun clearProblem(ctx: Context) = nm(ctx).cancel("problem", 1)
 
