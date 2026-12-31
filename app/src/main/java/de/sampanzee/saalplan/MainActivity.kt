@@ -147,7 +147,7 @@ class LoginActivity : Activity() {
                 val f = File(dir, "saalplan-bericht.txt").apply { writeText(text) }
                 val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
                 startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
-                    .setClipData(ClipData.newRawUri("", uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Bericht teilen"))
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION).apply { clipData = ClipData.newRawUri("", uri) }, "Bericht teilen"))
             }
         }, 6000)
     }
