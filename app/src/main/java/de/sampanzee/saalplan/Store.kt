@@ -32,6 +32,16 @@ class Store(ctx: Context) {
         get() = p.getBoolean("worked", false)
         set(v) = p.edit().putBoolean("worked", v).apply()
 
+    /** Eigener Passkey der App: Kennung und Nutzerkennung, beides nicht geheim. */
+    val credId get() = p.getString("credId", "")!!
+    val credUser get() = p.getString("credUser", "")!!
+    val fast get() = credId.isNotEmpty() && KeyBox.exists()
+    fun setPasskey(id: String, user: String) = p.edit().putString("credId", id).putString("credUser", user).putBoolean("needsFinger", false).apply()
+    /** Die Seite nimmt das Tippen allein nicht an, sondern verlangt Fingerabdruck oder PIN. */
+    var needsFinger: Boolean
+        get() = p.getBoolean("needsFinger", false)
+        set(v) = p.edit().putBoolean("needsFinger", v).apply()
+
     val ready get() = url.startsWith("https://") && name.isNotBlank()
 
     private fun strings(a: JSONArray?) = (0 until (a?.length() ?: 0)).map { a!!.getString(it) }
