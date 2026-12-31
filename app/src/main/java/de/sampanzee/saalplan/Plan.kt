@@ -1,0 +1,190 @@
+package de.sampanzee.saalplan
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.LocalTime
+
+/** Reine Auswertung des Plans, ohne Android. */
+data class Cell(val title: String, val names: List<String>)
+data class Section(val name: String, val cells: List<Cell>)
+data class DayPlan(val date: LocalDate, val notes: List<String>, val sections: List<Section>) {
+    val hasNames get() = sections.any { s -> s.cells.any { it.names.isNotEmpty() } }
+}
+
+data class Item(val label: String, val house: String?, val final: Boolean) {
+    /** NEF/ITW haben kein Haus und gehen mit dem DKH-Plan heraus. */
+    val sentWith get() = house ?: "DKH"
+    val key get() = label + "@" + (house ?: "")
+}
+data class Lead(val house: String, val koord: String, val hintergrund: String)
+data class Entry(
+    val date: LocalDate,
+    val items: List<Item>,
+    val leads: List<Lead>,
+    val ownNotes: List<String>,
+    val notes: List<String>,
+    val sent: Set<String>,
+) {
+    val allFinal get() = items.isNotEmpty() && items.all { it.final }
+    val label get() = items.joinToString(" + ") { it.label }
+    val houses get() = items.mapNotNull { it.house }.distinct().joinToString(" + ")
+    val signature get() = (items.map { it.key }.sorted() + ownNotes).joinToString("|")
+}
+
+/** Der Stand, der zuletzt hoerbar gemeldet wurde. */
+data class Alerted(val signature: String, val label: String, val relevant: Set<String>, val sent: Set<String>)
+
+enum class Kind { NONE, SILENT, FIRST, CONFIRMED, CHANGED }
+
+object Plan {
+    val HOUSES = listOf("DKH", "DKF")
+    val START: LocalTime = LocalTime.of(14, 0)
+    val END: LocalTime = LocalTime.of(20, 0)
+    private val MONTHS = listOf("januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember")
+
+    fun parseDate(s: String): LocalDate? {
+        val m = Regex("(\\d{1,2})\\.\\s*(\\p{L}+)\\s+(\\d{4})").find(s) ?: return null
+        val month = MONTHS.indexOf(m.groupValues[2].lowercase()) + 1
+        if (month == 0) return null
+        return runCatching { LocalDate.of(m.groupValues[3].toInt(), month, m.groupValues[1].toInt()) }.getOrNull()
+    }
+
+    fun sentHouses(notes: List<String>): Set<String> {
+        val out = mutableSetOf<String>()
+        for (n in notes.filter { it.contains("verschickt", true) }) {
+            val hits = Regex("\\d{1,2}:\\d{2}\\s*(?:Uhr)?\\s*\\((\\p{L}+)\\)").findAll(n).map { it.groupValues[1].uppercase() }.toList()
+            if (hits.isNotEmpty()) out += hits
+            else if (!n.contains("nicht", true) && Regex("\\d{1,2}:\\d{2}").containsMatchIn(n)) out += HOUSES
+        }
+        return out
+    }
+
+    /** Zusatz hinter dem Namen, oder null, wenn es nicht der Name ist. "Meier L" ist nicht "Meier". */
+    fun matchName(entry: String, me: String): String? {
+        val name = me.trim()
+        if (name.isEmpty()) return null
+        for (part in entry.split("/", ",", "+", "&", ";").map { it.trim() }) {
+            if (!part.startsWith(name, ignoreCase = true)) continue
+            val rest = part.substring(name.length)
+            if (rest.isEmpty()) return ""
+            if (rest[0].isLetterOrDigit() || rest[0] == '-') continue
+            if (Regex("\\s+\\p{L}\\.?").matches(rest)) continue
+            return rest.trim()
+        }
+        return null
+    }
+
+    private fun houseOf(section: String) = HOUSES.firstOrNull { section.trim().startsWith(it, true) }
+    private val PHONE = Regex("\\s+(\\d{3,}(?:\\s*/\\s*\\d{3,})*)$")
+
+    fun entryFor(day: DayPlan, me: String): Entry {
+        val sent = sentHouses(day.notes)
+        val items = mutableListOf<Item>()
+        for (s in day.sections) for (c in s.cells) {
+            val extra = c.names.firstNotNullOfOrNull { matchName(it, me) } ?: continue
+            val house = houseOf(s.name)
+            var label = c.title.replace(PHONE, "")
+            if (s.name.contains("Dienste", true) && !label.contains("dienst", true)) label = "Dienst $label"
+            if (extra.isNotEmpty()) label += " $extra"
+            items += Item(label, house, (house ?: "DKH") in sent)
+        }
+        val leads = items.mapNotNull { it.house }.distinct().map { h ->
+            val cells = day.sections.filter { houseOf(it.name) == h }.flatMap { it.cells }
+            val k = cells.firstOrNull { it.title.startsWith("OP Koord", true) }
+            val b = cells.firstOrNull { it.title.startsWith("Hintergrund", true) }
+            val phone = b?.let { PHONE.find(it.title)?.groupValues?.get(1) }
+            val bg = b?.names.orEmpty().joinToString(", ")
+            Lead(h, k?.names.orEmpty().joinToString(", "), if (bg.isNotEmpty() && phone != null) "$bg ($phone)" else bg)
+        }
+        val texts = day.notes.filter { !(it.contains("Tagesplan", true) && it.contains("verschickt", true)) }
+        fun has(text: String, name: String) = Regex("(?<![\\p{L}-])" + Regex.escape(name) + "(?![\\p{L}-])").containsMatchIn(text)
+        val own = texts.filter { t -> me.isNotBlank() && has(t.lowercase(), me.trim().lowercase()) }
+        val others = day.sections.flatMap { s -> s.cells.flatMap { it.names } }
+            .map { it.replace(Regex("\\s+\\p{L}\\.?$"), "").trim() }.filter { it.length > 1 }.toSet()
+        val general = texts.filter { t -> t !in own && others.none { has(t, it) } }
+        return Entry(day.date, items, leads, own, general, sent)
+    }
+
+    fun decide(prev: Alerted?, e: Entry, preliminaryAllowed: Boolean): Kind {
+        if (prev == null) return if (e.items.isNotEmpty() && (preliminaryAllowed || e.items.any { it.final })) Kind.FIRST else Kind.NONE
+        val relevant = prev.relevant + e.items.map { it.sentWith }
+        val changed = prev.signature != e.signature
+        if (relevant.any { it in e.sent && it !in prev.sent }) return if (changed) Kind.CHANGED else Kind.CONFIRMED
+        if (changed && relevant.any { it in e.sent }) return Kind.CHANGED
+        return Kind.SILENT
+    }
+
+    fun alertedFrom(e: Entry) = Alerted(e.signature, e.label, e.items.map { it.sentWith }.toSet(), e.sent)
+
+    private val WD = listOf("Mo", "Di", "Mi", "Do", "Fr", "Sa", "So")
+    fun short(d: LocalDate) = "%02d.%02d.".format(d.dayOfMonth, d.monthValue)
+    fun shortDay(d: LocalDate) = WD[d.dayOfWeek.value - 1] + " " + short(d)
+
+    fun title(e: Entry): String {
+        if (e.items.isEmpty()) return "${short(e.date)} nicht mehr im Plan"
+        val state = when {
+            e.allFinal -> "endgültig"
+            e.items.none { it.final } -> "vorläufig"
+            else -> "teils vorläufig"
+        }
+        return "${short(e.date)} ${e.label} ($state)"
+    }
+
+    fun body(e: Entry, kind: Kind, before: String?): String {
+        val l = mutableListOf<String>()
+        if (kind == Kind.CONFIRMED) l += if (e.allFinal || e.items.isEmpty()) "Bestätigt" else "Teilweise bestätigt"
+        if (kind == Kind.CHANGED) l += if (!before.isNullOrEmpty() && before != e.label) "GEÄNDERT, vorher: $before" else "GEÄNDERT"
+        if (e.items.isNotEmpty() && !e.allFinal && e.items.any { it.final })
+            l += e.items.map { "${it.label}: " + if (it.final) "endgültig" else "vorläufig" }
+        l += e.ownNotes
+        val many = e.leads.size > 1
+        for (x in e.leads) {
+            l += if (many) "${x.house}:" else "Haus: ${x.house}"
+            if (x.koord.isNotEmpty()) l += "Koordinator: ${x.koord}"
+            if (x.hintergrund.isNotEmpty()) l += "Hintergrund: ${x.hintergrund}"
+        }
+        l += e.notes
+        return l.joinToString("\n")
+    }
+
+    // --- Tage und Zeiten ---
+    fun easter(y: Int): LocalDate {
+        val a = y % 19; val b = y / 100; val c = y % 100
+        val d = b / 4; val e = b % 4; val f = (b + 8) / 25; val g = (b - f + 1) / 3
+        val h = (19 * a + b - d - g + 15) % 30
+        val i = c / 4; val k = c % 4
+        val l = (32 + 2 * e + 2 * i - h - k) % 7
+        val m = (a + 11 * h + 22 * l) / 451
+        val n = h + l - 7 * m + 114
+        return LocalDate.of(y, n / 31, n % 31 + 1)
+    }
+
+    /** Werktag in Niedersachsen; Heiligabend und Silvester zaehlen als frei. */
+    fun isWorkday(d: LocalDate): Boolean {
+        if (d.dayOfWeek == DayOfWeek.SATURDAY || d.dayOfWeek == DayOfWeek.SUNDAY) return false
+        if (d.monthValue * 100 + d.dayOfMonth in setOf(101, 501, 1003, 1031, 1224, 1225, 1226, 1231)) return false
+        val o = easter(d.year)
+        return d !in setOf(o.minusDays(2), o.plusDays(1), o.plusDays(39), o.plusDays(50))
+    }
+
+    fun nextWorkday(today: LocalDate): LocalDate {
+        var d = today.plusDays(1)
+        while (!isWorkday(d)) d = d.plusDays(1)
+        return d
+    }
+
+    fun nextCheck(now: LocalDateTime, done: Boolean): LocalDateTime {
+        val start = now.toLocalDate().atTime(START)
+        if (now.isBefore(start)) return start
+        val next = now.plusMinutes(if (done) 60 else 15)
+        return if (next.isAfter(now.toLocalDate().atTime(END))) start.plusDays(1) else next
+    }
+
+    /** Was das Widget zeigt: vormittags heute, ab 14 Uhr der naechste Einsatz. */
+    fun forWidget(all: List<Entry>, now: LocalDateTime): Entry? {
+        val today = now.toLocalDate()
+        val from = if (now.toLocalTime().isBefore(START)) today else today.plusDays(1)
+        return all.filter { it.items.isNotEmpty() && !it.date.isBefore(from) }.minByOrNull { it.date }
+    }
+}

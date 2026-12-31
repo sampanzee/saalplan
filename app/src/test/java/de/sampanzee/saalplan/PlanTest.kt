@@ -1,0 +1,90 @@
+package de.sampanzee.saalplan
+
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.LocalDate
+import java.time.LocalDateTime
+
+/** Alle Namen sind erfunden. */
+class PlanTest {
+    private val d = LocalDate.of(2027, 1, 4)
+    private fun day(notes: List<String>, saal: String = "Saal 1", dkf: List<String> = listOf("Fuchs")) = DayPlan(d, notes, listOf(
+        Section("DKH Dienste", listOf(Cell("Hintergrund 2333", listOf("Adler")), Cell("Geb 3983/3984", listOf("Dachs", "Wolf")))),
+        Section("DKH Haus A", listOf(Cell("OP Koord", listOf("Biber")), Cell(saal, listOf("Muster")), Cell("Saal 9", listOf("Muster L")))),
+        Section("DKF Dienste", listOf(Cell("Hintergrund", listOf("Igel")))),
+        Section("DKF Haus B", listOf(Cell("OP Koord", listOf("Hase")), Cell("Saal 3", dkf))),
+        Section("NEF/ITW", listOf(Cell("NEF3", listOf("Luchs")))),
+        Section("Sekretariat", listOf(Cell("DKH", listOf("Reh A"))))))
+    private val open = "Tagesplan wurde noch nicht verschickt!"
+    private val both = "Tagesplan wurde um 14:49 (DKH) und 13:27 (DKF) verschickt."
+    private val onlyF = "Tagesplan wurde um 13:27 (DKF) verschickt."
+
+    @Test fun datum() {
+        assertEquals(d, Plan.parseDate("Montag, 4. Januar 2027"))
+        assertEquals(LocalDate.of(2027, 3, 1), Plan.parseDate("1. März 2027"))
+    }
+    @Test fun verschickt() {
+        assertEquals(setOf("DKH", "DKF"), Plan.sentHouses(listOf(both)))
+        assertEquals(setOf("DKF"), Plan.sentHouses(listOf(onlyF)))
+        assertEquals(emptySet<String>(), Plan.sentHouses(listOf(open)))
+        assertEquals(setOf("DKF"), Plan.sentHouses(listOf("Tagesplan wurde um 13:27 (DKF) verschickt, DKH noch nicht verschickt")))
+    }
+    @Test fun meldung() {
+        val e = Plan.entryFor(day(listOf(both, "Wolf erst DKF, dann Henrike", "Fortbildung 15 Uhr")), "Muster")
+        assertEquals("04.01. Saal 1 (endgültig)", Plan.title(e))
+        assertEquals("Haus: DKH\nKoordinator: Biber\nHintergrund: Adler (2333)\nFortbildung 15 Uhr", Plan.body(e, Kind.FIRST, null))
+    }
+    @Test fun namen() {
+        assertNull(Plan.matchName("Muster L", "Muster"))
+        assertNull(Plan.matchName("Mustermann", "Muster"))
+        assertNull(Plan.matchName("Muster-Hase", "Muster"))
+        assertEquals("", Plan.matchName("muster", "Muster"))
+        assertEquals("ab 10", Plan.matchName("Muster ab 10", "Muster"))
+        assertEquals("", Plan.matchName("Muster L", "Muster L"))
+    }
+    @Test fun vorlaeufigDannBestaetigt() {
+        val a = Plan.entryFor(day(listOf(open)), "Muster")
+        assertEquals("04.01. Saal 1 (vorläufig)", Plan.title(a))
+        assertEquals(Kind.FIRST, Plan.decide(null, a, true))
+        assertEquals(Kind.NONE, Plan.decide(null, a, false))
+        val al = Plan.alertedFrom(a)
+        // Nur das andere Haus verschickt: keine zweite Meldung
+        assertEquals(Kind.SILENT, Plan.decide(al, Plan.entryFor(day(listOf(onlyF)), "Muster"), true))
+        assertEquals(Kind.CONFIRMED, Plan.decide(al, Plan.entryFor(day(listOf(both)), "Muster"), true))
+        val c = Plan.entryFor(day(listOf(both), "Saal 5"), "Muster")
+        assertEquals(Kind.CHANGED, Plan.decide(al, c, true))
+        assertTrue(Plan.body(c, Kind.CHANGED, al.label).startsWith("GEÄNDERT, vorher: Saal 1"))
+        // Danach ruhig, spaetere Aenderung wieder laut
+        assertEquals(Kind.SILENT, Plan.decide(Plan.alertedFrom(c), c, true))
+        assertEquals(Kind.CHANGED, Plan.decide(Plan.alertedFrom(c), Plan.entryFor(day(listOf(both), "Saal 6"), "Muster"), true))
+        // Vorlaeufig geaendert: leise
+        assertEquals(Kind.SILENT, Plan.decide(al, Plan.entryFor(day(listOf(open), "Saal 5"), "Muster"), true))
+        // Aus dem Plan genommen
+        assertEquals(Kind.CHANGED, Plan.decide(al, Plan.entryFor(day(listOf(both)), "Muster").copy(items = emptyList()), true))
+    }
+    @Test fun hauswechsel() {
+        val e = Plan.entryFor(day(listOf(onlyF, "Muster erst DKF, dann DKH"), dkf = listOf("Muster")), "Muster")
+        assertEquals("04.01. Saal 1 + Saal 3 (teils vorläufig)", Plan.title(e))
+        val b = Plan.body(e, Kind.FIRST, null)
+        assertTrue(b, b.contains("Saal 1: vorläufig") && b.contains("Saal 3: endgültig") && b.contains("Hintergrund: Igel") && b.contains("Muster erst DKF"))
+        val f = Plan.entryFor(day(listOf(both, "Muster erst DKF, dann DKH"), dkf = listOf("Muster")), "Muster")
+        assertEquals(Kind.CONFIRMED, Plan.decide(Plan.alertedFrom(e), f, true))
+    }
+    @Test fun dienst() {
+        val e = Plan.entryFor(day(listOf(both)), "Wolf")
+        assertEquals("Dienst Geb", e.label)
+        assertTrue(Plan.entryFor(day(listOf(both)), "Luchs").allFinal)
+    }
+    @Test fun zeiten() {
+        assertEquals(d, Plan.nextWorkday(LocalDate.of(2026, 12, 31)))
+        assertEquals(LocalDate.of(2027, 3, 30), Plan.nextWorkday(LocalDate.of(2027, 3, 25)))
+        fun t(h: Int, m: Int) = LocalDateTime.of(2027, 1, 4, h, m)
+        assertEquals(t(14, 0), Plan.nextCheck(t(9, 0), true))
+        assertEquals(t(14, 15), Plan.nextCheck(t(14, 0), false))
+        assertEquals(t(15, 0), Plan.nextCheck(t(14, 0), true))
+        assertEquals(t(14, 0).plusDays(1), Plan.nextCheck(t(19, 50), false))
+        val e = Plan.entryFor(day(listOf(both)), "Muster")
+        assertEquals(e, Plan.forWidget(listOf(e), t(13, 0)))
+        assertNull(Plan.forWidget(listOf(e), t(15, 0)))
+    }
+}

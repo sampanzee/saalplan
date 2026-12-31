@@ -1,0 +1,11 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical"
+    android:gravity="center_vertical" android:background="@drawable/widget_bg" android:paddingHorizontal="16dp" android:paddingVertical="8dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:id="@+id/head" android:layout_width="0dp" android:layout_weight="1" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="#CCFFFFFF" android:maxLines="1" android:ellipsize="end" android:text="Einteilung" />
+        <TextView android:id="@+id/state" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="14sp" android:textColor="#F2C14E" android:maxLines="1" />
+    </LinearLayout>
+    <TextView android:id="@+id/main" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center_vertical"
+        android:textColor="#FFFFFF" android:textStyle="bold" android:maxLines="2" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="14sp" android:autoSizeMaxTextSize="34sp" android:text="Saal" />
+    <TextView android:id="@+id/info" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="#CCFFFFFF" android:maxLines="3" android:ellipsize="end" />
+</LinearLayout>
