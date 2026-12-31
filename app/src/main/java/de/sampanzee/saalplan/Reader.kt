@@ -118,8 +118,7 @@ class Reader(private val ctx: Context, private val baseUrl: String) {
         }
     }
 
-    private suspend fun WebView.step(dir: String) = eval(
-        "(function(){var b=[].slice.call(document.querySelectorAll('button')).filter(function(x){return (x.textContent||'').indexOf('chevron_$dir')>=0});if(b.length)b[0].click();return ''+b.length})()")
+    private suspend fun WebView.step(action: String) = eval(asset("step.js").replace("ACTION", action))
 
     suspend fun read(today: LocalDate, until: LocalDate): List<DayPlan> = withTimeoutOrNull(150_000) {
         withPage { w ->
@@ -132,7 +131,7 @@ class Reader(private val ctx: Context, private val baseUrl: String) {
             var login = o.optBoolean("login")
             var back = 0
             while (day!!.date.isAfter(today) && back++ < 10) {
-                w.step("left")
+                w.step("prev")
                 o = w.settled(1_500, day.date) ?: break
                 day = toDay(o) ?: break
             }
@@ -141,7 +140,7 @@ class Reader(private val ctx: Context, private val baseUrl: String) {
             while (day != null && n++ < 12) {
                 if (!day.date.isBefore(today)) out += day
                 if (!day.date.isBefore(until)) break
-                w.step("right")
+                w.step("next")
                 o = w.settled(1_500, day.date) ?: break
                 login = login || o.optBoolean("login")
                 day = toDay(o)

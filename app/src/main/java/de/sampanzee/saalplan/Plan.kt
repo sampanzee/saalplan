@@ -59,15 +59,19 @@ object Plan {
         return runCatching { LocalDate.of(m.groupValues[3].toInt(), month, m.groupValues[1].toInt()) }.getOrNull()
     }
 
+    /**
+     * Moegliche Texte: "Tagesplan wurde um 14:49 (DKH) und 13:27 (DKF) verschickt.",
+     * "Tagesplan DKH wurde um 14:49 verschickt. DKF fehlt noch!", "Tagesplan wurde noch nicht verschickt!"
+     */
     fun sentHouses(notes: List<String>): Set<String> {
         val out = mutableSetOf<String>()
-        for (n in notes.filter { it.contains("verschickt", true) }) {
-            val hits = Regex("\\d{1,2}:\\d{2}\\s*(?:Uhr)?\\s*\\((\\p{L}+)\\)").findAll(n).map { it.groupValues[1].uppercase() }.toList()
-            if (hits.isNotEmpty()) out += hits
-            else if (!n.contains("nicht", true) && Regex("\\d{1,2}:\\d{2}").containsMatchIn(n)) out += HOUSES
+        for (n in notes.filter(::isStatus)) {
+            Regex("\\d{1,2}:\\d{2}[^()]{0,8}\\((DKH|DKF)\\)").findAll(n).forEach { out += it.groupValues[1] }
+            Regex("Tagesplan (DKH|DKF) wurde um \\d{1,2}:\\d{2}").findAll(n).forEach { out += it.groupValues[1] }
         }
         return out
     }
+    private fun isStatus(n: String) = n.startsWith("Tagesplan", true) && n.contains("verschickt", true)
 
     /** Zusatz hinter dem Namen, oder null, wenn es nicht der Name ist. "Meier L" ist nicht "Meier". */
     fun matchName(entry: String, me: String): String? {
@@ -106,7 +110,8 @@ object Plan {
             val bg = b?.names.orEmpty().joinToString(", ")
             Lead(h, k?.names.orEmpty().joinToString(", "), if (bg.isNotEmpty() && phone != null) "$bg ($phone)" else bg)
         }
-        val texts = day.notes.filter { !(it.contains("Tagesplan", true) && it.contains("verschickt", true)) }
+        // Die Seite fasst mehrere Hinweise mit Semikolon zusammen.
+        val texts = day.notes.filterNot(::isStatus).flatMap { it.split(";") }.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         fun has(text: String, name: String) = Regex("(?<![\\p{L}-])" + Regex.escape(name) + "(?![\\p{L}-])").containsMatchIn(text)
         val own = texts.filter { t -> me.isNotBlank() && has(t.lowercase(), me.trim().lowercase()) }
         val others = day.sections.flatMap { s -> s.cells.flatMap { it.names } }

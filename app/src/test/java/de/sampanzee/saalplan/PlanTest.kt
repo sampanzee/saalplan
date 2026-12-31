@@ -17,7 +17,7 @@ class PlanTest {
         Section("Sekretariat", listOf(Cell("DKH", listOf("Reh A"))))))
     private val open = "Tagesplan wurde noch nicht verschickt!"
     private val both = "Tagesplan wurde um 14:49 (DKH) und 13:27 (DKF) verschickt."
-    private val onlyF = "Tagesplan wurde um 13:27 (DKF) verschickt."
+    private val onlyF = "Tagesplan DKF wurde um 13:27 verschickt. DKH fehlt noch!"
 
     @Test fun datum() {
         assertEquals(d, Plan.parseDate("Montag, 4. Januar 2027"))
@@ -26,11 +26,12 @@ class PlanTest {
     @Test fun verschickt() {
         assertEquals(setOf("DKH", "DKF"), Plan.sentHouses(listOf(both)))
         assertEquals(setOf("DKF"), Plan.sentHouses(listOf(onlyF)))
+        assertEquals(setOf("DKH"), Plan.sentHouses(listOf("Tagesplan DKH wurde um 14:49 verschickt. DKF fehlt noch!")))
         assertEquals(emptySet<String>(), Plan.sentHouses(listOf(open)))
-        assertEquals(setOf("DKF"), Plan.sentHouses(listOf("Tagesplan wurde um 13:27 (DKF) verschickt, DKH noch nicht verschickt")))
+        assertEquals(setOf("DKF"), Plan.sentHouses(listOf("Fortbildung", onlyF)))
     }
     @Test fun meldung() {
-        val e = Plan.entryFor(day(listOf(both, "Wolf erst DKF, dann Henrike", "Fortbildung 15 Uhr")), "Muster")
+        val e = Plan.entryFor(day(listOf(both, "Wolf erst DKF, dann Henrike; Fortbildung 15 Uhr")), "Muster")
         assertEquals("04.01. Saal 1 (endgültig)", Plan.title(e))
         assertEquals("Haus: DKH\nKoordinator: Biber\nHintergrund: Adler (2333)\nFortbildung 15 Uhr", Plan.body(e, Kind.FIRST, null))
     }
