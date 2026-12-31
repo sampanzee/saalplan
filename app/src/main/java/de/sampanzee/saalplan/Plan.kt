@@ -27,6 +27,15 @@ data class Entry(
     val sent: Set<String>,
 ) {
     val allFinal get() = items.isNotEmpty() && items.all { it.final }
+    /** Wochenende und Feiertag: Der Plan gilt, ohne dass er verschickt wird. */
+    val noMail get() = sent.isEmpty() && !Plan.isWorkday(date)
+    val state get() = when {
+        items.isEmpty() -> ""
+        allFinal -> "endgültig"
+        noMail -> "laut Plan"
+        items.none { it.final } -> "vorläufig"
+        else -> "teils vorläufig"
+    }
     val label get() = items.joinToString(" + ") { it.label }
     val houses get() = items.mapNotNull { it.house }.distinct().joinToString(" + ")
     val signature get() = (items.map { it.key }.sorted() + ownNotes).joinToString("|")
@@ -111,7 +120,7 @@ object Plan {
         val relevant = prev.relevant + e.items.map { it.sentWith }
         val changed = prev.signature != e.signature
         if (relevant.any { it in e.sent && it !in prev.sent }) return if (changed) Kind.CHANGED else Kind.CONFIRMED
-        if (changed && relevant.any { it in e.sent }) return Kind.CHANGED
+        if (changed && (e.noMail || relevant.any { it in e.sent })) return Kind.CHANGED
         return Kind.SILENT
     }
 
@@ -123,12 +132,9 @@ object Plan {
 
     fun title(e: Entry): String {
         if (e.items.isEmpty()) return "${short(e.date)} nicht mehr im Plan"
-        val state = when {
-            e.allFinal -> "endgültig"
-            e.items.none { it.final } -> "vorläufig"
-            else -> "teils vorläufig"
-        }
-        return "${short(e.date)} ${e.label} ($state)"
+        // Am Wochenende den Tag nennen: freitags kommen Samstag, Sonntag und Montag nebeneinander an.
+        if (e.noMail) return "${shortDay(e.date)} ${e.label}"
+        return "${short(e.date)} ${e.label} (${e.state})"
     }
 
     fun body(e: Entry, kind: Kind, before: String?): String {
@@ -137,6 +143,7 @@ object Plan {
         if (kind == Kind.CHANGED) l += if (!before.isNullOrEmpty() && before != e.label) "GEÄNDERT, vorher: $before" else "GEÄNDERT"
         if (e.items.isNotEmpty() && !e.allFinal && e.items.any { it.final })
             l += e.items.map { "${it.label}: " + if (it.final) "endgültig" else "vorläufig" }
+        if (e.noMail && e.items.isNotEmpty()) l += "Laut Plan (wird an freien Tagen nicht verschickt)"
         l += e.ownNotes
         val many = e.leads.size > 1
         for (x in e.leads) {

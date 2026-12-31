@@ -32,7 +32,7 @@ class PlanWidget : AppWidgetProvider() {
             if (e != null) {
                 head = (if (e.date == LocalDate.now()) "Heute · " else "") + Plan.shortDay(e.date) + if (e.houses.isEmpty()) "" else " · " + e.houses
                 main = e.label
-                state = when { e.allFinal -> "endgültig"; e.items.none { it.final } -> "vorläufig"; else -> "teils vorläufig" }
+                state = e.state
                 info = (e.leads.map { l ->
                     listOf(l.koord.takeIf { it.isNotEmpty() }?.let { "Koord. $it" }, l.hintergrund.takeIf { it.isNotEmpty() }?.let { "HG $it" })
                         .filterNotNull().joinToString(" · ").let { if (e.leads.size > 1) "${l.house}: $it" else it }
@@ -47,7 +47,7 @@ class PlanWidget : AppWidgetProvider() {
             v.setTextViewText(R.id.head, head)
             v.setTextViewText(R.id.main, main)
             v.setTextViewText(R.id.state, state)
-            v.setTextColor(R.id.state, if (state == "endgültig") 0xFF8FD6A3.toInt() else 0xFFF2C14E.toInt())
+            v.setTextColor(R.id.state, if (state == "endgültig" || state == "laut Plan") 0xFF8FD6A3.toInt() else 0xFFF2C14E.toInt())
             v.setViewVisibility(R.id.state, if (state.isEmpty()) View.GONE else View.VISIBLE)
             v.setTextViewText(R.id.info, info)
             v.setViewVisibility(R.id.info, if (info.isEmpty()) View.GONE else View.VISIBLE)

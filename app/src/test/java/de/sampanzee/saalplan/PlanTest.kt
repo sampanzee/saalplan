@@ -70,6 +70,19 @@ class PlanTest {
         val f = Plan.entryFor(day(listOf(both, "Muster erst DKF, dann DKH"), dkf = listOf("Muster")), "Muster")
         assertEquals(Kind.CONFIRMED, Plan.decide(Plan.alertedFrom(e), f, true))
     }
+    @Test fun wochenende() {
+        val sa = LocalDate.of(2027, 1, 9)
+        val a = Plan.entryFor(day(listOf(open)).copy(date = sa), "Wolf")
+        assertEquals("Sa 09.01. Dienst Geb", Plan.title(a))
+        assertEquals("laut Plan", a.state)
+        assertEquals(Kind.FIRST, Plan.decide(null, a, true))
+        val al = Plan.alertedFrom(a)
+        assertEquals(Kind.SILENT, Plan.decide(al, a, true))
+        // Ohne Versand muss eine Aenderung trotzdem laut sein
+        assertEquals(Kind.CHANGED, Plan.decide(al, a.copy(items = listOf(Item("Dienst OP", "DKH", false))), true))
+        assertEquals(Kind.CHANGED, Plan.decide(al, a.copy(items = emptyList()), true))
+        assertEquals("vorläufig", Plan.entryFor(day(listOf(open)), "Wolf").state)
+    }
     @Test fun dienst() {
         val e = Plan.entryFor(day(listOf(both)), "Wolf")
         assertEquals("Dienst Geb", e.label)
