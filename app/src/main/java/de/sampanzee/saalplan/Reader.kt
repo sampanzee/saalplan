@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -32,6 +33,9 @@ fun setupWeb(w: WebView) {
         mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     }
     CookieManager.getInstance().setAcceptCookie(true)
+    w.webChromeClient = WebChromeClient()
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
+        WebViewCompat.addDocumentStartJavaScript(w, w.context.assets.open("compat.js").bufferedReader().use { it.readText() }, setOf("*"))
 }
 
 /** Oeffnet den Tagesplan unsichtbar mit der gespeicherten Anmeldung und liest die Tage aus. */

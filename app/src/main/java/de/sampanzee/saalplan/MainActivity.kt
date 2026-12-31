@@ -3,6 +3,7 @@ package de.sampanzee.saalplan
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.ClipData
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -13,7 +14,9 @@ import android.text.InputType
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowInsets
+import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -22,11 +25,14 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import org.json.JSONTokener
+import java.io.File
 
 private fun Activity.dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -122,13 +128,44 @@ class MainActivity : Activity() {
 /** Zeigt die WebApp selbst; die Anmeldung bleibt in dieser App gespeichert. */
 class LoginActivity : Activity() {
     private lateinit var web: WebView
+    private val errors = mutableListOf<String>()
+
+    /** Mailadressen, Codes und Schluessel gehoeren nicht in den Bericht. */
+    private fun clean(s: String) = s.take(400).replace(Regex("\\S+@\\S+"), "[Mail]").replace(Regex("[A-Za-z0-9_-]{20,}"), "[…]").replace(Regex("\\d{4,}"), "[Zahl]")
+
+    private fun report(b: Button) {
+        b.isEnabled = false
+        web.evaluateJavascript(assets.open("report.js").bufferedReader().use { it.readText() }, null)
+        web.postDelayed({
+            web.evaluateJavascript("window.__saalplanReport||''") { r ->
+                b.isEnabled = true
+                val code = runCatching { JSONTokener(r).nextValue() as? String }.getOrNull().orEmpty()
+                val ver = WebView.getCurrentWebViewPackage()?.versionName
+                val text = "WebView $ver\nFehler:\n" + errors.joinToString("\n") + "\n\n" + code
+                // Als Datei, weil der Text fuer eine Nachricht zu lang ist.
+                val dir = File(cacheDir, "bericht").apply { mkdirs() }
+                val f = File(dir, "saalplan-bericht.txt").apply { writeText(text) }
+                val uri = FileProvider.getUriForFile(this, "$packageName.files", f)
+                startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
+                    .setClipData(ClipData.newRawUri("", uri)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION), "Bericht teilen"))
+            }
+        }, 6000)
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         box.addView(Button(this).apply { text = "Fertig, ich sehe den Plan mit Namen"; isAllCaps = false; setOnClickListener { finish() } }, MATCH_PARENT, WRAP_CONTENT)
+        box.addView(Button(this).apply { text = "Fehler? Bericht teilen"; isAllCaps = false; setOnClickListener { report(this) } }, MATCH_PARENT, WRAP_CONTENT)
         web = WebView(this)
         setupWeb(web)
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(m: ConsoleMessage): Boolean {
+                if (m.messageLevel() == ConsoleMessage.MessageLevel.ERROR && errors.size < 20)
+                    errors += clean(m.message()) + " @" + m.sourceId().substringBefore('?').substringBefore('#') + ":" + m.lineNumber()
+                return true
+            }
+        }
         web.webViewClient = WebViewClient()
         box.addView(web, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         insets(box, 0)
