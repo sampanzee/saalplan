@@ -51,6 +51,8 @@ object Plan {
     val HOUSES = listOf("DKH", "DKF")
     val START: LocalTime = LocalTime.of(14, 0)
     val END: LocalTime = LocalTime.of(20, 0)
+    // Wann das Widget vom heutigen auf den naechsten Dienst wechselt – spaet genug, dass der heutige Dienst sicher laeuft.
+    val SWITCH: LocalTime = LocalTime.of(22, 0)
     private val MONTHS = listOf("januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember")
 
     fun parseDate(s: String): LocalDate? {
@@ -194,10 +196,15 @@ object Plan {
         return if (next.isAfter(now.toLocalDate().atTime(END))) start.plusDays(1) else next
     }
 
-    /** Was das Widget zeigt: vormittags heute, ab 14 Uhr der naechste Einsatz. */
+    /**
+     * Was das Widget zeigt: Ist heute Dienst, bleibt er bis SWITCH (22 Uhr) stehen, damit er
+     * waehrend der Schicht nicht verschwindet. Danach, und an freien Tagen sofort, der naechste Dienst.
+     */
     fun forWidget(all: List<Entry>, now: LocalDateTime): Entry? {
         val today = now.toLocalDate()
-        val from = if (now.toLocalTime().isBefore(START)) today else today.plusDays(1)
+        val todayShift = all.firstOrNull { it.date == today && it.items.isNotEmpty() }
+        if (todayShift != null && now.toLocalTime().isBefore(SWITCH)) return todayShift
+        val from = if (todayShift != null || !now.toLocalTime().isBefore(SWITCH)) today.plusDays(1) else today
         return all.filter { it.items.isNotEmpty() && !it.date.isBefore(from) }.minByOrNull { it.date }
     }
 }

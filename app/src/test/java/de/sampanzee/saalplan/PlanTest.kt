@@ -93,6 +93,16 @@ class PlanTest {
         assertEquals("Laut Plan\nHaus: DKH", Plan.body(e, Kind.FIRST, null))
         assertEquals("Dienst ITS", Plan.entryFor(t, "Dachs").label)
     }
+    @Test fun widget() {
+        val mon = Plan.entryFor(day(listOf(both)), "Muster") // 04.01., hat Dienst
+        val next = mon.copy(date = LocalDate.of(2027, 1, 5))
+        fun at(h: Int) = LocalDateTime.of(2027, 1, 4, h, 0)
+        // Frei heute, Dienst morgen: sofort der naechste Dienst
+        assertEquals(next, Plan.forWidget(listOf(mon.copy(items = emptyList()), next), at(10)))
+        // Dienst heute: bleibt bis 22 Uhr, dann der naechste
+        assertEquals(mon, Plan.forWidget(listOf(mon, next), at(15)))
+        assertEquals(next, Plan.forWidget(listOf(mon, next), at(22)))
+    }
     @Test fun dienst() {
         val e = Plan.entryFor(day(listOf(both)), "Wolf")
         assertEquals("Dienst Geb", e.label)
@@ -108,6 +118,8 @@ class PlanTest {
         assertEquals(t(14, 0).plusDays(1), Plan.nextCheck(t(19, 50), false))
         val e = Plan.entryFor(day(listOf(both)), "Muster")
         assertEquals(e, Plan.forWidget(listOf(e), t(13, 0)))
-        assertNull(Plan.forWidget(listOf(e), t(15, 0)))
+        assertEquals(e, Plan.forWidget(listOf(e), t(15, 0)))
+        assertEquals(e, Plan.forWidget(listOf(e), t(21, 59)))
+        assertNull(Plan.forWidget(listOf(e), t(22, 0)))
     }
 }
