@@ -78,6 +78,7 @@ object Checker {
             }
             false
         } finally {
+            runCatching { Updater.checkInBackground(ctx) }
             PlanWidget.updateAll(ctx)
         }
     }

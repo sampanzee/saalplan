@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+import android.view.View
 import android.view.WindowInsets
 import android.webkit.ConsoleMessage
 import android.webkit.CookieManager
@@ -56,6 +57,7 @@ class MainActivity : Activity() {
     private lateinit var battery: Button
     private lateinit var tryLogin: Button
     private val store by lazy { Store(this) }
+    private lateinit var updateBtn: Button
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
@@ -69,6 +71,8 @@ class MainActivity : Activity() {
 
         text("Saalplan", 26f)
         status = text(store.status, 16f, 8).apply { setTextIsSelectable(true) }
+        updateBtn = button("Update installieren") { installUpdate() }
+        updateBtn.visibility = View.GONE
         url = field("1. Adresse der WebApp", store.url, "https://…", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
         name = field("2. Dein Name, genau wie im Plan", store.name, "Nachname", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_WORDS)
         text("3. Einmal anmelden, dann prüfen", 15f, 16)
@@ -108,9 +112,10 @@ class MainActivity : Activity() {
         setContentView(scroll)
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         Checker.schedule(this)
+        checkUpdate()
     }
 
-    override fun onResume() { super.onResume(); show() }
+    override fun onResume() { super.onResume(); show(); showUpdate() }
     override fun onDestroy() { scope.cancel(); super.onDestroy() }
 
     private fun show() {
@@ -137,6 +142,37 @@ class MainActivity : Activity() {
 
     @SuppressLint("BatteryLife")
     private fun askBattery() = startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+
+    // --- Automatische Updates von GitHub ---
+    private fun showUpdate() {
+        val r = Updater.pending(this)
+        updateBtn.visibility = if (r == null) View.GONE else View.VISIBLE
+        if (r != null) updateBtn.text = "Update auf ${r.name} installieren (aktuell ${Updater.currentName(this)})"
+    }
+
+    private fun checkUpdate() = Thread {
+        runCatching { Updater.latest()?.let { Updater.remember(this, it) } }
+        runOnUiThread { if (!isFinishing) showUpdate() }
+    }.start()
+
+    private fun installUpdate() {
+        val r = Updater.pending(this) ?: return
+        if (!packageManager.canRequestPackageInstalls()) {
+            Toast.makeText(this, "Bitte einmal „Unbekannte Apps installieren“ für Saalplan erlauben, dann erneut tippen.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+            return
+        }
+        updateBtn.isEnabled = false
+        updateBtn.text = "Wird geladen …"
+        Thread {
+            try {
+                val f = Updater.download(this, r)
+                runOnUiThread { updateBtn.isEnabled = true; showUpdate(); Updater.install(this, f) }
+            } catch (e: Exception) {
+                runOnUiThread { updateBtn.isEnabled = true; updateBtn.text = "Erneut versuchen"; Toast.makeText(this, "Download fehlgeschlagen: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
+        }.start()
+    }
 }
 
 /** Zeigt die WebApp selbst; die Anmeldung bleibt in dieser App gespeichert. */

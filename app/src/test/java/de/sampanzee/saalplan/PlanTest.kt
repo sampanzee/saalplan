@@ -100,8 +100,8 @@ class PlanTest {
         // Frei heute, Dienst morgen: sofort der naechste Dienst
         assertEquals(next, Plan.forWidget(listOf(mon.copy(items = emptyList()), next), at(10)))
         // Dienst heute: bleibt bis 22 Uhr, dann der naechste
-        assertEquals(mon, Plan.forWidget(listOf(mon, next), at(15)))
-        assertEquals(next, Plan.forWidget(listOf(mon, next), at(22)))
+        assertEquals(mon, Plan.forWidget(listOf(mon, next), at(14)))
+        assertEquals(next, Plan.forWidget(listOf(mon, next), at(15)))
     }
     @Test fun dienst() {
         val e = Plan.entryFor(day(listOf(both)), "Wolf")
@@ -118,8 +118,7 @@ class PlanTest {
         assertEquals(t(14, 0).plusDays(1), Plan.nextCheck(t(19, 50), false))
         val e = Plan.entryFor(day(listOf(both)), "Muster")
         assertEquals(e, Plan.forWidget(listOf(e), t(13, 0)))
-        assertEquals(e, Plan.forWidget(listOf(e), t(15, 0)))
-        assertEquals(e, Plan.forWidget(listOf(e), t(21, 59)))
-        assertNull(Plan.forWidget(listOf(e), t(22, 0)))
+        assertEquals(e, Plan.forWidget(listOf(e), t(14, 59)))
+        assertNull(Plan.forWidget(listOf(e), t(15, 0)))
     }
 }

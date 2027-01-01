@@ -52,7 +52,7 @@ object Plan {
     val START: LocalTime = LocalTime.of(14, 0)
     val END: LocalTime = LocalTime.of(20, 0)
     // Wann das Widget vom heutigen auf den naechsten Dienst wechselt – spaet genug, dass der heutige Dienst sicher laeuft.
-    val SWITCH: LocalTime = LocalTime.of(22, 0)
+    val SWITCH: LocalTime = LocalTime.of(15, 0)
     private val MONTHS = listOf("januar", "februar", "märz", "april", "mai", "juni", "juli", "august", "september", "oktober", "november", "dezember")
 
     fun parseDate(s: String): LocalDate? {
@@ -197,7 +197,7 @@ object Plan {
     }
 
     /**
-     * Was das Widget zeigt: Ist heute Dienst, bleibt er bis SWITCH (22 Uhr) stehen, damit er
+     * Was das Widget zeigt: Ist heute Dienst, bleibt er bis SWITCH (15 Uhr, kurz nach dem spätesten Beginn) stehen, damit er
      * waehrend der Schicht nicht verschwindet. Danach, und an freien Tagen sofort, der naechste Dienst.
      */
     fun forWidget(all: List<Entry>, now: LocalDateTime): Entry? {
